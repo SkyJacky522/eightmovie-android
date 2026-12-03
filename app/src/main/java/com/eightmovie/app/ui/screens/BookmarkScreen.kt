@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun BookmarkScreen(
     repository: EightMovieRepository,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onOpenDrama: (String) -> Unit
 ) {
     var items by remember { mutableStateOf<List<DramaItem>>(emptyList()) }
@@ -58,8 +58,10 @@ fun BookmarkScreen(
             TopAppBar(
                 title = { Text("我的追劇") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

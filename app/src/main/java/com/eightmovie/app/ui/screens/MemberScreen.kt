@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MemberScreen(
     repository: EightMovieRepository,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onOpenBookmarks: () -> Unit
 ) {
     var profile by remember { mutableStateOf<UserProfile?>(null) }
@@ -85,8 +85,10 @@ fun MemberScreen(
             TopAppBar(
                 title = { Text("會員中心") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

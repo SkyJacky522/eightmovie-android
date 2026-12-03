@@ -43,7 +43,7 @@ private val AllCategories = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriesHubScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onOpenCategory: (title: String, path: String) -> Unit
 ) {
     Scaffold(
@@ -51,8 +51,10 @@ fun CategoriesHubScreen(
             TopAppBar(
                 title = { Text("短劇分類") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
