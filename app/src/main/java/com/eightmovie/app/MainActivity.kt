@@ -1,5 +1,6 @@
 package com.eightmovie.app
 
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,12 +10,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -22,9 +26,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +85,35 @@ private fun EightMovieNavHost() {
     val navController = rememberNavController()
     val context = LocalContext.current
     val repository = remember(context) { EightMovieRepository(context) }
+
+    val crashPrefs = remember(context) {
+        context.getSharedPreferences("eightmovie_crash", Context.MODE_PRIVATE)
+    }
+    var lastCrash by remember { mutableStateOf(crashPrefs.getString("last_crash", null)) }
+    if (lastCrash != null) {
+        AlertDialog(
+            onDismissRequest = {
+                crashPrefs.edit().remove("last_crash").apply()
+                lastCrash = null
+            },
+            title = { Text("上次發生異常記錄") },
+            text = {
+                Text(
+                    text = lastCrash.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    crashPrefs.edit().remove("last_crash").apply()
+                    lastCrash = null
+                }) {
+                    Text("關閉")
+                }
+            }
+        )
+    }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route

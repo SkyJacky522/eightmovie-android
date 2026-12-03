@@ -1,7 +1,7 @@
 package com.eightmovie.app.ui.screens
 
 import android.net.Uri
-import android.view.ViewGroup
+import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,15 +46,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.eightmovie.app.R
 import com.eightmovie.app.data.model.EpisodeItem
 import com.eightmovie.app.data.model.PlayData
 import com.eightmovie.app.data.network.EightMovieClient
@@ -72,13 +77,16 @@ fun PlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    var playData by remember { mutableStateOf<PlayData?>(null) }
-    var currentIndex by remember { mutableIntStateOf(0) }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var playData by remember(dramaId) { mutableStateOf<PlayData?>(null) }
+    var currentIndex by remember(dramaId) { mutableIntStateOf(0) }
+    var isLoading by remember(dramaId) { mutableStateOf(true) }
+    var errorMessage by remember(dramaId) { mutableStateOf<String?>(null) }
     var showEpisodeSheet by remember { mutableStateOf(false) }
+    var isPlayerReleased by remember(dramaId) { mutableStateOf(false) }
+    var attachedPlayerView by remember { mutableStateOf<PlayerView?>(null) }
 
     fun load() {
         scope.launch {
@@ -93,51 +101,77 @@ fun PlayerScreen(
 
     LaunchedEffect(dramaId) { load() }
 
-    val exoPlayer = remember(context) {
+    val exoPlayer = remember(dramaId) {
         val okHttpFactory = OkHttpDataSource.Factory(EightMovieClient.httpClient)
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context.applicationContext)
             .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpFactory))
             .build()
     }
 
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
+    DisposableEffect(exoPlayer, lifecycleOwner) {
+        val playerListener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_ENDED && !isPlayerReleased) {
                     val total = playData?.episodes?.size ?: 0
                     if (currentIndex + 1 < total) {
                         currentIndex++
                     }
                 }
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                errorMessage = "播放錯誤：${error.errorCodeName}"
+            }
         }
-        exoPlayer.addListener(listener)
+
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (!isPlayerReleased && (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP)) {
+                exoPlayer.pause()
+            }
+        }
+
+        exoPlayer.addListener(playerListener)
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+
         onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
+            isPlayerReleased = true
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            exoPlayer.removeListener(playerListener)
+            attachedPlayerView?.player = null
+            attachedPlayerView = null
+            runCatching {
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                exoPlayer.release()
+            }
         }
     }
 
     val episodes = playData?.episodes.orEmpty()
     val currentEpisode: EpisodeItem? = episodes.getOrNull(currentIndex)
 
-    LaunchedEffect(currentEpisode) {
+    LaunchedEffect(currentEpisode, isPlayerReleased) {
+        if (isPlayerReleased) return@LaunchedEffect
         val ep = currentEpisode ?: return@LaunchedEffect
-        val subtitleConfigs = ep.subtitles.map { sub ->
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.src))
-                .setMimeType(MimeTypes.TEXT_VTT)
-                .setLanguage(sub.lang.ifBlank { "zh" })
-                .setLabel(sub.label)
-                .setSelectionFlags(if (sub.isDefault) C.SELECTION_FLAG_DEFAULT else 0)
+        runCatching {
+            val subtitleConfigs = ep.subtitles.map { sub ->
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.src))
+                    .setMimeType(MimeTypes.TEXT_VTT)
+                    .setLanguage(sub.lang.ifBlank { "zh" })
+                    .setLabel(sub.label)
+                    .setSelectionFlags(if (sub.isDefault) C.SELECTION_FLAG_DEFAULT else 0)
+                    .build()
+            }
+            val mediaItem = MediaItem.Builder()
+                .setUri(ep.videoUrl)
+                .setSubtitleConfigurations(subtitleConfigs)
                 .build()
+            exoPlayer.setMediaItem(mediaItem)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }.onFailure {
+            errorMessage = it.localizedMessage ?: "無法準備影片播放"
         }
-        val mediaItem = MediaItem.Builder()
-            .setUri(ep.videoUrl)
-            .setSubtitleConfigurations(subtitleConfigs)
-            .build()
-        exoPlayer.setMediaItem(mediaItem)
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
     }
 
     Box(
@@ -158,14 +192,28 @@ fun PlayerScreen(
             else -> {
                 AndroidView(
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
+                        (LayoutInflater.from(ctx).inflate(
+                            R.layout.view_player_texture,
+                            null,
+                            false
+                        ) as PlayerView).apply {
+                            keepScreenOn = true
                             player = exoPlayer
-                            useController = true
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
+                            attachedPlayerView = this
                         }
+                    },
+                    update = { view ->
+                        if (!isPlayerReleased && view.player !== exoPlayer) {
+                            view.player = exoPlayer
+                            attachedPlayerView = view
+                        }
+                    },
+                    onReset = { view ->
+                        view.player = null
+                    },
+                    onRelease = { view ->
+                        view.keepScreenOn = false
+                        view.player = null
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -186,7 +234,11 @@ fun PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = {
+                    attachedPlayerView?.player = null
+                    runCatching { exoPlayer.pause() }
+                    onBack()
+                }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "返回",
