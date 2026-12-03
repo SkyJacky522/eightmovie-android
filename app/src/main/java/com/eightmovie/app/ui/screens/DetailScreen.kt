@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -27,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.eightmovie.app.data.model.DramaDetail
+import com.eightmovie.app.data.model.DramaItem
 import com.eightmovie.app.data.repository.EightMovieRepository
 import com.eightmovie.app.ui.components.DramaPosterCard
 import com.eightmovie.app.ui.components.ErrorView
@@ -61,6 +64,7 @@ fun DetailScreen(
     onOpenDrama: (String) -> Unit
 ) {
     var detail by remember { mutableStateOf<DramaDetail?>(null) }
+    var isBookmarked by remember { mutableStateOf(repository.isBookmarked(dramaId)) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -76,7 +80,10 @@ fun DetailScreen(
         }
     }
 
-    LaunchedEffect(dramaId) { load() }
+    LaunchedEffect(dramaId) {
+        isBookmarked = repository.isBookmarked(dramaId)
+        load()
+    }
 
     Scaffold(
         topBar = {
@@ -149,6 +156,28 @@ fun DetailScreen(
                                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
                                     Text("立即觀看")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            isBookmarked = repository.toggleBookmark(
+                                                DramaItem(
+                                                    id = item.id,
+                                                    title = item.title,
+                                                    coverUrl = item.coverUrl,
+                                                    episodesText = item.episodesText
+                                                )
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                        contentDescription = null
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isBookmarked) "已追劇" else "加入追劇")
                                 }
                             }
                         }

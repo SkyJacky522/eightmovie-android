@@ -6,6 +6,11 @@ import coil.ImageLoaderFactory
 import com.eightmovie.app.data.network.EightMovieClient
 
 class EightMovieApp : Application(), ImageLoaderFactory {
+    override fun onCreate() {
+        super.onCreate()
+        EightMovieClient.init(this)
+    }
+
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .okHttpClient(EightMovieClient.httpClient)

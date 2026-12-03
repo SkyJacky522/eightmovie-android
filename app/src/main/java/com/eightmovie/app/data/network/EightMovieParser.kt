@@ -4,9 +4,13 @@ import com.eightmovie.app.data.model.DramaCategory
 import com.eightmovie.app.data.model.DramaDetail
 import com.eightmovie.app.data.model.DramaItem
 import com.eightmovie.app.data.model.EpisodeItem
+import com.eightmovie.app.data.model.HeroItem
+import com.eightmovie.app.data.model.HomeData
 import com.eightmovie.app.data.model.PagedDramaResult
 import com.eightmovie.app.data.model.PlayData
 import com.eightmovie.app.data.model.SubtitleTrack
+import com.eightmovie.app.data.model.TagItem
+import com.eightmovie.app.data.model.UserProfile
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -14,25 +18,127 @@ import org.jsoup.nodes.Element
 
 object EightMovieParser {
 
-    fun parseHome(html: String): List<DramaCategory> {
+    fun parseHomeData(html: String): HomeData {
         val doc = Jsoup.parse(html, EightMovieClient.BASE_URL)
+
+        // Hero carousel items
+        val heroes = mutableListOf<HeroItem>()
+        val seenHeroIds = mutableSetOf<String>()
+        for (slide in doc.select(".carousel-item, .swiper-slide")) {
+            val link = slide.selectFirst("a[href*='/play/'], a[href*='/movies/']") ?: continue
+            val id = Regex("/(?:play|movies)/(\\d+)").find(link.attr("href"))?.groupValues?.get(1) ?: continue
+            if (!seenHeroIds.add(id)) continue
+            val title = slide.selectFirst("h1, h2, h3, h5")?.text()?.trim()
+                ?.ifBlank { link.text().trim() }
+                .orEmpty()
+            val img = slide.selectFirst("img")
+            val rawCover = img?.attr("data-src")?.ifBlank { img.attr("src") }.orEmpty()
+            val coverUrl = if (rawCover.contains("cover-placeholder")) "" else EightMovieClient.resolveUrl(rawCover)
+            if (title.isNotEmpty()) {
+                heroes.add(HeroItem(id = id, title = title, coverUrl = coverUrl))
+            }
+        }
+
+        // Category sections
         val categories = mutableListOf<DramaCategory>()
         val seenPaths = mutableSetOf<String>()
-
-        // Each section has a .def_title_bar containing an <h6> title and an <a class="badge_more">
         for (titleBar in doc.select(".def_title_bar")) {
             val title = titleBar.selectFirst("h6")?.text()?.trim().orEmpty()
             val moreHref = titleBar.selectFirst("a.badge_more")?.attr("href")?.trim().orEmpty()
             if (title.isEmpty() || moreHref.isEmpty() || !seenPaths.add(moreHref)) continue
 
-            // Find the sibling/parent row containing drama cards
             val cardSection = titleBar.closest(".card") ?: titleBar.parent()?.parent() ?: continue
             val items = parseCards(cardSection)
             if (items.isNotEmpty()) {
                 categories.add(DramaCategory(title = title, path = moreHref, items = items))
             }
         }
-        return categories
+        return HomeData(heroes = heroes, categories = categories)
+    }
+
+    fun parseTags(html: String): List<TagItem> {
+        val doc = Jsoup.parse(html, EightMovieClient.BASE_URL)
+        val result = mutableListOf<TagItem>()
+        val seen = mutableSetOf<String>()
+        for (pill in doc.select(".tag-all-cloud a.tag-all-pill, a[href*='/movies/tags/']")) {
+            val href = pill.attr("href").trim()
+            if (href == "/movies/tags/" || !href.contains("/movies/tags/") || !seen.add(href)) continue
+            val name = pill.text().trim().ifBlank { pill.attr("title").trim() }
+            val tier = when {
+                pill.hasClass("tag-all-pill-hot") -> "hot"
+                pill.hasClass("tag-all-pill-warm") -> "warm"
+                else -> "normal"
+            }
+            if (name.isNotEmpty()) {
+                result.add(TagItem(name = name, path = href, tier = tier))
+            }
+        }
+        return result
+    }
+
+    fun parseHiddenFields(html: String): Map<String, String> {
+        val doc = Jsoup.parse(html, EightMovieClient.BASE_URL)
+        val map = mutableMapOf<String, String>()
+        for (input in doc.select("form input[type=hidden]")) {
+            val name = input.attr("name").trim()
+            if (name.isNotEmpty()) {
+                map[name] = input.attr("value")
+            }
+        }
+        return map
+    }
+
+    fun extractAlertMessage(html: String): String {
+        if (html.contains("會員ID或密碼錯誤")) return "會員ID或密碼錯誤。"
+        val match = Regex("""alert\((['"])([\s\S]*?)\1\)""", RegexOption.IGNORE_CASE).find(html)
+        if (match != null) {
+            return match.groupValues[2]
+                .replace("\\r\\n", "\n")
+                .replace("\\n", "\n")
+                .replace("\\'", "'")
+                .replace("\\\"", "\"")
+                .trim()
+        }
+        return ""
+    }
+
+    fun parseUserProfile(html: String, finalUrl: String): UserProfile {
+        if (finalUrl.contains("/user/login", ignoreCase = true)) {
+            return UserProfile(isLoggedIn = false)
+        }
+        val doc = Jsoup.parse(html, EightMovieClient.BASE_URL)
+        val text = doc.body().text()
+        if (doc.selectFirst("form.form-signin, input[name='username'][id='floatingInput']") != null) {
+            return UserProfile(isLoggedIn = false)
+        }
+
+        val username = doc.selectFirst(".user-name, .member-name, #lb_username, #username")
+            ?.text()?.trim()
+            ?.ifBlank {
+                Regex("(?:帳號|用戶名|會員名稱)[：:]\\s*(\\S+)").find(text)?.groupValues?.get(1).orEmpty()
+            }.orEmpty()
+
+        val memberId = Regex("(?:會員ID|UID|ID)[：:]\\s*(\\d+)").find(text)?.groupValues?.get(1).orEmpty()
+
+        val extras = mutableListOf<Pair<String, String>>()
+        for (li in doc.select(".list-group-item, .user-info-item, .info-row")) {
+            val rowText = li.text().trim()
+            val idx = rowText.indexOfFirst { it == ':' || it == '：' }
+            if (idx > 0 && idx < rowText.length - 1) {
+                val k = rowText.substring(0, idx).trim()
+                val v = rowText.substring(idx + 1).trim()
+                if (k.isNotEmpty() && v.isNotEmpty() && extras.size < 8) {
+                    extras.add(k to v)
+                }
+            }
+        }
+
+        return UserProfile(
+            isLoggedIn = true,
+            username = username.ifBlank { "已登入會員" },
+            memberId = memberId,
+            extraInfo = extras
+        )
     }
 
     fun parsePagedList(html: String, currentPage: Int, fallbackTitle: String = ""): PagedDramaResult {

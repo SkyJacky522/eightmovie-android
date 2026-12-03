@@ -14,6 +14,30 @@ data class DramaCategory(
     val items: List<DramaItem>
 )
 
+data class HeroItem(
+    val id: String,
+    val title: String,
+    val coverUrl: String
+)
+
+data class HomeData(
+    val heroes: List<HeroItem>,
+    val categories: List<DramaCategory>
+)
+
+data class TagItem(
+    val name: String,
+    val path: String,
+    val tier: String = ""
+)
+
+data class UserProfile(
+    val isLoggedIn: Boolean,
+    val username: String = "",
+    val memberId: String = "",
+    val extraInfo: List<Pair<String, String>> = emptyList()
+)
+
 data class DramaDetail(
     val id: String,
     val title: String,
