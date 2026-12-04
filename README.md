@@ -1,4 +1,4 @@
-  # 八影短劇 Android App (`EightMovieAndroid`)
+# 八影短劇 Android App (`EightMovieAndroid`)
 
 原生 Android（Kotlin + Jetpack Compose + Media3 ExoPlayer）短劇瀏覽與播放應用程式，串接 [八影短劇網 (8movie.com)](https://8movie.com/)。
 
